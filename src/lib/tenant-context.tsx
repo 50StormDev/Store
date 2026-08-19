@@ -11,10 +11,127 @@ import React, {
   useState,
   useCallback,
 } from "react";
-import { doc, getDoc, collection, query, where, getDocs } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { TenantSettings, LandingConfig, LoyaltyConfig, ReferralConfig } from "@/types/tenant";
 import { TENANTS, landingConfigDoc, loyaltyConfigDoc, referralConfigDoc } from "@/lib/collections";
+
+const useMockDesignMode =
+  process.env.NEXT_PUBLIC_DISABLE_FIREBASE === "true";
+
+const mockTenants: Record<string, TenantSettings> = {
+  "downtown-barbers": {
+    id: "barbershop-downtown",
+    name: "Downtown Barbers",
+    slug: "downtown-barbers",
+    description: "Premium grooming experience for the modern gentleman.",
+    category: "barbershop",
+    phone: "+1-555-BARBER",
+    email: "hello@downtownbarbers.com",
+    website: "https://downtownbarbers.example.com",
+    address: "123 Main Street",
+    city: "New York",
+    state: "NY",
+    zip: "10001",
+    country: "USA",
+    openingHours: {
+      monday: { open: true, start: "09:00", end: "18:00" },
+      tuesday: { open: true, start: "09:00", end: "18:00" },
+      wednesday: { open: true, start: "09:00", end: "18:00" },
+      thursday: { open: true, start: "09:00", end: "18:00" },
+      friday: { open: true, start: "09:00", end: "18:00" },
+      saturday: { open: true, start: "09:00", end: "18:00" },
+      sunday: { open: false, start: "09:00", end: "18:00" },
+    },
+    theme: {
+      primaryColor: "#1a1a2e",
+      secondaryColor: "#16213e",
+      accentColor: "#e94560",
+      backgroundColor: "#ffffff",
+      textColor: "#1a1a2e",
+      fontFamily: "'Inter', sans-serif",
+      logoUrl: "https://placehold.co/100x100.png?text=DB&font=roboto",
+    },
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+  "glamour-nails": {
+    id: "nails-glamour",
+    name: "Glamour Nails",
+    slug: "glamour-nails",
+    description: "Where artistry meets beauty. Premium nail design studio.",
+    category: "nail_studio",
+    phone: "+1-555-NAILS",
+    email: "hello@glamournails.com",
+    website: "https://glamournails.example.com",
+    address: "456 Fifth Avenue",
+    city: "New York",
+    state: "NY",
+    zip: "10018",
+    country: "USA",
+    openingHours: {
+      monday: { open: true, start: "09:00", end: "18:00" },
+      tuesday: { open: true, start: "09:00", end: "18:00" },
+      wednesday: { open: true, start: "09:00", end: "18:00" },
+      thursday: { open: true, start: "09:00", end: "18:00" },
+      friday: { open: true, start: "09:00", end: "18:00" },
+      saturday: { open: true, start: "09:00", end: "18:00" },
+      sunday: { open: false, start: "09:00", end: "18:00" },
+    },
+    theme: {
+      primaryColor: "#d63384",
+      secondaryColor: "#c2185b",
+      accentColor: "#ffd700",
+      backgroundColor: "#fff5f7",
+      textColor: "#2d0a1e",
+      fontFamily: "'Playfair Display', serif",
+      logoUrl: "https://placehold.co/100x100.png?text=GN&font=roboto",
+    },
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+};
+
+const mockLandingConfigs: Record<string, LandingConfig> = {
+  "downtown-barbers": {
+    hero: {
+      headline: "Premium Grooming for the Modern Gentleman",
+      subheadline:
+        "Expert cuts, hot shaves, and beard styling in the heart of the city.",
+      ctaLabel: "Book Your Appointment",
+      ctaUrl: "/login",
+      backgroundImageUrl:
+        "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=1920",
+    },
+    about: {
+      title: "Our Story",
+      body: "Downtown Barbers has been serving New York's finest since 2009.",
+      imageUrl:
+        "https://images.unsplash.com/photo-1521590832167-7bcbfaa6381f?w=800",
+    },
+    pricingHighlights: [],
+    featuredServiceIds: [],
+    footerText: "© 2026 Downtown Barbers. All rights reserved.",
+  },
+  "glamour-nails": {
+    hero: {
+      headline: "Where Artistry Meets Beauty",
+      subheadline:
+        "Luxury nail designs tailored to your style. Every nail tells a story.",
+      ctaLabel: "Book Your Session",
+      ctaUrl: "/login",
+      backgroundImageUrl:
+        "https://images.unsplash.com/photo-1604654894610-df63bc536371?w=1920",
+    },
+    about: {
+      title: "About Glamour Nails",
+      body: "A premium destination for manicures, art, and extensions.",
+      imageUrl:
+        "https://images.unsplash.com/photo-1604654894610-df63bc536371?w=800",
+    },
+    pricingHighlights: [],
+    featuredServiceIds: [],
+    footerText: "© 2026 Glamour Nails. All rights reserved.",
+  },
+};
 
 interface TenantContextValue {
   tenant: TenantSettings | null;
@@ -52,6 +169,26 @@ export function TenantProvider({
     try {
       setLoading(true);
       setError(null);
+
+      if (useMockDesignMode) {
+        const mockTenant = mockTenants[slug] ?? null;
+        if (!mockTenant) {
+          setError(`Tenant "${slug}" not found.`);
+          return;
+        }
+
+        setTenant(mockTenant);
+        setLandingConfig(mockLandingConfigs[slug] ?? null);
+        setLoyaltyConfig(null);
+        setReferralConfig(null);
+        applyTheme(mockTenant);
+        return;
+      }
+
+      const { collection, query, where, getDocs, doc, getDoc } = await import(
+        "firebase/firestore"
+      );
+      const { db } = await import("@/lib/firebase");
 
       // Find tenant by slug
       const tenantsRef = collection(db, TENANTS);

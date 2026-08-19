@@ -6,6 +6,9 @@ import { useAuth } from "@/lib/auth-context";
 import { useTenant } from "@/lib/tenant-context";
 import { useEffect } from "react";
 
+const useMockDesignMode =
+  process.env.NEXT_PUBLIC_DISABLE_FIREBASE === "true";
+
 interface NavItem { href: string; label: string; icon: string; }
 
 export default function PortalLayout({
@@ -26,6 +29,7 @@ export default function PortalLayout({
   const pathname = usePathname();
 
   useEffect(() => {
+    if (useMockDesignMode) return;
     if (loading) return;
     if (!user) {
       router.replace(`/${slug}/login`);
@@ -39,7 +43,7 @@ export default function PortalLayout({
     }
   }, [user, role, loading, slug, router, requiredRole]);
 
-  if (loading || !user) {
+  if (!useMockDesignMode && (loading || !user)) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent" />

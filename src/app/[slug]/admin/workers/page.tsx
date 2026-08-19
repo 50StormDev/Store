@@ -2,13 +2,56 @@
 
 import { useTenant } from "@/lib/tenant-context";
 import { useEffect, useState } from "react";
-import { collection, getDocs, updateDoc, doc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { workersCol } from "@/lib/collections";
 import { Worker } from "@/types/tenant";
 import { createWorkerAction } from "@/actions/createWorker";
 
 const DAYS = ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"] as const;
+const useMockDesignMode =
+  process.env.NEXT_PUBLIC_DISABLE_FIREBASE === "true";
+
+const MOCK_WORKERS_STORAGE_KEY = "mock-workers-by-tenant";
+
+function defaultAvailability() {
+  return Object.fromEntries(
+    DAYS.map((d) => [d, { open: d !== "sunday", start: "09:00", end: "18:00" }])
+  ) as Worker["defaultAvailability"];
+}
+
+function loadMockWorkers(tenantId: string): Worker[] {
+  const raw = localStorage.getItem(MOCK_WORKERS_STORAGE_KEY);
+  const parsed = raw ? (JSON.parse(raw) as Record<string, Worker[]>) : {};
+  const existing = parsed[tenantId];
+
+  if (existing?.length) return existing;
+
+  const now = new Date().toISOString();
+  return [
+    {
+      id: "mock-worker-1",
+      uid: "mock-worker-1",
+      tenantId,
+      name: "Marco Silva",
+      email: "marco@downtownbarbers.com",
+      phone: "+1-555-0101",
+      role: "admin",
+      bio: "Master barber with 15 years of experience.",
+      whatsapp: "15550101",
+      avatarUrl: "",
+      defaultAvailability: defaultAvailability(),
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+function saveMockWorkers(tenantId: string, workers: Worker[]) {
+  const raw = localStorage.getItem(MOCK_WORKERS_STORAGE_KEY);
+  const parsed = raw ? (JSON.parse(raw) as Record<string, Worker[]>) : {};
+  parsed[tenantId] = workers;
+  localStorage.setItem(MOCK_WORKERS_STORAGE_KEY, JSON.stringify(parsed));
+}
 
 export default function AdminWorkersPage() {
   const { tenant } = useTenant();
@@ -20,6 +63,15 @@ export default function AdminWorkersPage() {
 
   async function load() {
     if (!tenant) return;
+    if (useMockDesignMode) {
+      const localWorkers = loadMockWorkers(tenant.id);
+      setWorkers(localWorkers);
+      saveMockWorkers(tenant.id, localWorkers);
+      return;
+    }
+
+    const { collection, getDocs } = await import("firebase/firestore");
+    const { db } = await import("@/lib/firebase");
     const snap = await getDocs(collection(db, workersCol(tenant.id)));
     setWorkers(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Worker)));
   }
@@ -28,6 +80,34 @@ export default function AdminWorkersPage() {
 
   async function handleCreate() {
     if (!tenant || !form.name || !form.email || !form.password) return;
+
+    if (useMockDesignMode) {
+      const now = new Date().toISOString();
+      const worker: Worker = {
+        id: `mock-worker-${Date.now()}`,
+        uid: `mock-worker-${Date.now()}`,
+        tenantId: tenant.id,
+        name: form.name,
+        email: form.email,
+        phone: form.phone,
+        role: form.role as "worker" | "admin",
+        bio: form.bio,
+        whatsapp: form.whatsapp,
+        avatarUrl: "",
+        defaultAvailability: defaultAvailability(),
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const updatedWorkers = [worker, ...workers];
+      setWorkers(updatedWorkers);
+      saveMockWorkers(tenant.id, updatedWorkers);
+      setCreating(false);
+      setForm({ name: "", email: "", password: "", role: "worker", phone: "", bio: "", whatsapp: "" });
+      return;
+    }
+
     setSaving(true);
     setError("");
     // Use server action so the admin's client-side Auth session is unaffected
@@ -46,14 +126,26 @@ export default function AdminWorkersPage() {
       setSaving(false);
       return;
     }
-      await load();
-      await load();
-      setCreating(false);
-      setForm({ name: "", email: "", password: "", role: "worker", phone: "", bio: "", whatsapp: "" });
+    await load();
+    setCreating(false);
+    setForm({ name: "", email: "", password: "", role: "worker", phone: "", bio: "", whatsapp: "" });
     setSaving(false);
   }
 
   async function toggleActive(w: Worker) {
+    if (useMockDesignMode) {
+      const updated = workers.map((item) =>
+        item.id === w.id
+          ? { ...item, active: !item.active, updatedAt: new Date().toISOString() }
+          : item
+      );
+      setWorkers(updated);
+      saveMockWorkers(tenant!.id, updated);
+      return;
+    }
+
+    const { updateDoc, doc } = await import("firebase/firestore");
+    const { db } = await import("@/lib/firebase");
     await updateDoc(doc(db, workersCol(tenant!.id), w.id), { active: !w.active, updatedAt: new Date().toISOString() });
     await load();
   }

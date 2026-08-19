@@ -7,15 +7,54 @@
  * Set GOOGLE_APPLICATION_CREDENTIALS or FIREBASE_SERVICE_ACCOUNT env vars.
  */
 
-import * as admin from "firebase-admin";
+import { applicationDefault, cert, getApps, initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
+import { readFileSync } from "node:fs";
 
-if (!admin.apps.length) {
-  admin.initializeApp({
-    credential: admin.credential.applicationDefault(),
-  });
+function resolveProjectId() {
+  return (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.GCLOUD_PROJECT ||
+    process.env.GOOGLE_CLOUD_PROJECT ||
+    "kittokatsu"
+  );
 }
 
-const db = admin.firestore();
+function resolveServiceAccount() {
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+  if (!raw) return null;
+
+  try {
+    // Support passing JSON directly in env var.
+    return JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    // Support passing a path to a JSON file in env var.
+    return JSON.parse(readFileSync(raw, "utf8")) as Record<string, unknown>;
+  }
+}
+
+if (!getApps().length) {
+  const projectId = resolveProjectId();
+  const serviceAccount = resolveServiceAccount();
+
+  initializeApp(
+    serviceAccount
+      ? {
+          credential: cert(serviceAccount as string | object),
+          projectId,
+        }
+      : {
+          credential: applicationDefault(),
+          projectId,
+        }
+  );
+}
+
+const firestoreDatabaseId = process.env.FIRESTORE_DATABASE_ID || "(default)";
+const db =
+  firestoreDatabaseId === "(default)"
+    ? getFirestore()
+    : getFirestore(firestoreDatabaseId);
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
 
@@ -276,7 +315,7 @@ const nailStudio = {
 // ── Main ─────────────────────────────────────────────────────────────────────
 
 async function main() {
-  console.log("🌱 Seeding ServiceStore tenants…\n");
+  console.log(`🌱 Seeding ServiceStore tenants into Firestore database: ${firestoreDatabaseId}…\n`);
   await seedTenant(barbershop as unknown as Record<string, unknown>);
   await seedTenant(nailStudio as unknown as Record<string, unknown>);
   console.log("\n✅ Seed complete!");

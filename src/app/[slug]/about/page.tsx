@@ -95,7 +95,7 @@ function NavBar({ slug, tenantName, logoUrl }: { slug: string; tenantName: strin
     <nav className="bg-primary text-white sticky top-0 z-50 shadow-md">
       <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          {logoUrl && <Image src={logoUrl} alt={tenantName} width={36} height={36} className="rounded-full" />}
+          {logoUrl && <img src={logoUrl} alt={tenantName} width={36} height={36} className="rounded-full" />}
           <Link href={`/${slug}`} className="font-bold text-lg">{tenantName}</Link>
         </div>
         <div className="flex items-center gap-4 text-sm font-medium">

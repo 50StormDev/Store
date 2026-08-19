@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { useParams } from "next/navigation";
 import { useTenant } from "@/lib/tenant-context";
 import { useEffect, useState } from "react";
@@ -14,15 +13,22 @@ export default function LandingPage() {
   const { slug } = useParams<{ slug: string }>();
   const { tenant, landingConfig, loading, error } = useTenant();
   const [featuredServices, setFeaturedServices] = useState<Service[]>([]);
+  const [servicesError, setServicesError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!tenant || !landingConfig?.featuredServiceIds?.length) return;
     const fetchServices = async () => {
-      const snap = await getDocs(collection(db, servicesCol(tenant.id)));
-      const all = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Service));
-      setFeaturedServices(
-        all.filter((s) => landingConfig.featuredServiceIds.includes(s.id))
-      );
+      try {
+        setServicesError(null);
+        const snap = await getDocs(collection(db, servicesCol(tenant.id)));
+        const all = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Service));
+        setFeaturedServices(
+          all.filter((s) => landingConfig.featuredServiceIds.includes(s.id))
+        );
+      } catch {
+        setFeaturedServices([]);
+        setServicesError("Featured services are unavailable in read-only mode.");
+      }
     };
     fetchServices();
   }, [tenant, landingConfig]);
@@ -39,7 +45,7 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
             {tenant.theme.logoUrl && (
-              <Image
+              <img
                 src={tenant.theme.logoUrl}
                 alt={tenant.name}
                 width={40}
@@ -95,7 +101,7 @@ export default function LandingPage() {
         <section className="py-16 px-4 bg-gray-50">
           <div className="max-w-4xl mx-auto flex flex-col md:flex-row items-center gap-10">
             {landingConfig.about.imageUrl && (
-              <Image
+              <img
                 src={landingConfig.about.imageUrl}
                 alt="About"
                 width={400}
@@ -136,6 +142,15 @@ export default function LandingPage() {
             <div className="text-center mt-8">
               <Link href={`/${slug}/pricing`} className="btn-primary">See All Services</Link>
             </div>
+          </div>
+        </section>
+      )}
+      {servicesError && (
+        <section className="py-6 px-4">
+          <div className="max-w-6xl mx-auto">
+            <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3">
+              {servicesError}
+            </p>
           </div>
         </section>
       )}

@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { useParams, useRouter } from "next/navigation";
 import { useTenant } from "@/lib/tenant-context";
 import { useAuth } from "@/lib/auth-context";
@@ -35,7 +34,9 @@ export default function LoginPage() {
   // Redirect if already logged in
   useEffect(() => {
     if (!user || !role) return;
-    if (role === "admin" || role === "worker") {
+    if (role === "admin") {
+      router.replace(`/${slug}/admin/services`);
+    } else if (role === "worker") {
       router.replace(`/${slug}/worker/dashboard`);
     } else {
       router.replace(`/${slug}/client/dashboard`);
@@ -55,7 +56,8 @@ export default function LoginPage() {
       } else {
         await signUpEmail(email, password, name, tenant!.id);
         // Create client profile
-        const { auth } = await import("@/lib/firebase");
+        const { getClientAuth } = await import("@/lib/firebase");
+        const auth = getClientAuth();
         const uid = auth.currentUser!.uid;
         const code = generateReferralCode(tenant!.id, uid);
         await setDoc(doc(db, usersCol(tenant!.id), uid), {
@@ -102,7 +104,13 @@ export default function LoginPage() {
         <div className="w-full max-w-md">
           <div className="text-center mb-8">
             {tenant.theme.logoUrl && (
-              <Image src={tenant.theme.logoUrl} alt={tenant.name} width={64} height={64} className="rounded-full mx-auto mb-4" />
+              <img
+                src={tenant.theme.logoUrl}
+                alt={tenant.name}
+                width={64}
+                height={64}
+                className="rounded-full mx-auto mb-4"
+              />
             )}
             <h1 className="text-3xl font-extrabold">{tenant.name}</h1>
             <p className="text-gray-500 mt-1">{mode === "login" ? "Sign in to your account" : "Create your account"}</p>
@@ -196,7 +204,15 @@ function NavBar({ slug, tenantName, logoUrl }: { slug: string; tenantName: strin
   return (
     <nav className="bg-primary text-white shadow-md">
       <div className="max-w-6xl mx-auto px-4 py-3 flex items-center gap-3">
-        {logoUrl && <Image src={logoUrl} alt={tenantName} width={36} height={36} className="rounded-full" />}
+        {logoUrl && (
+          <img
+            src={logoUrl}
+            alt={tenantName}
+            width={36}
+            height={36}
+            className="rounded-full"
+          />
+        )}
         <Link href={`/${slug}`} className="font-bold text-lg">{tenantName}</Link>
       </div>
     </nav>

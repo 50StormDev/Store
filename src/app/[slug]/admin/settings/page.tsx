@@ -14,6 +14,7 @@ export default function AdminSettingsPage() {
   const [settings, setSettings] = useState<Partial<TenantSettings>>({});
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (tenant) setSettings(tenant);
@@ -21,11 +22,17 @@ export default function AdminSettingsPage() {
 
   async function handleSave() {
     if (!tenant) return;
-    setSaving(true);
-    await setDoc(doc(db, tenantDoc(tenant.id)), { ...settings, updatedAt: new Date().toISOString() }, { merge: true });
-    setSaving(false);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2500);
+    try {
+      setSaving(true);
+      setError(null);
+      await setDoc(doc(db, tenantDoc(tenant.id)), { ...settings, updatedAt: new Date().toISOString() }, { merge: true });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    } catch {
+      setError("You do not have permission to save store settings.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   if (!tenant || !settings.theme) return null;
@@ -35,6 +42,7 @@ export default function AdminSettingsPage() {
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <h1 className="text-2xl font-bold">Store Settings ⚙️</h1>
+      {error && <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3">{error}</p>}
 
       <Section title="Basic Info">
         <Field label="Store Name" value={settings.name ?? ""} onChange={(v) => setSettings({ ...settings, name: v })} />

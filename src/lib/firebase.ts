@@ -1,8 +1,11 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { getAuth, type Auth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 import { getMessaging, isSupported } from "firebase/messaging";
+
+const useMockDesignMode =
+  process.env.NEXT_PUBLIC_DISABLE_FIREBASE === "true";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY!,
@@ -14,9 +17,22 @@ const firebaseConfig = {
 };
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+const firestoreDatabaseId = process.env.NEXT_PUBLIC_FIREBASE_FIRESTORE_DATABASE_ID;
+let authInstance: Auth | null = null;
 
-export const auth = getAuth(app);
-export const db = getFirestore(app);
+export function getClientAuth() {
+  if (useMockDesignMode) {
+    throw new Error("Firebase Auth is disabled in mock design mode.");
+  }
+
+  if (authInstance) return authInstance;
+  authInstance = getAuth(app);
+  return authInstance;
+}
+
+export const db = firestoreDatabaseId
+  ? getFirestore(app, firestoreDatabaseId)
+  : getFirestore(app);
 export const storage = getStorage(app);
 
 export async function getMessagingInstance() {

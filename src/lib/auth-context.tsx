@@ -12,11 +12,15 @@ import {
   signInWithPopup,
   createUserWithEmailAndPassword,
   ConfirmationResult,
+  Auth,
 } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
-import { auth, db } from "@/lib/firebase";
+import { db, getClientAuth } from "@/lib/firebase";
 import { ClientProfile, Worker, UserRole } from "@/types/tenant";
 import { usersCol, workersCol } from "@/lib/collections";
+
+const useMockDesignMode =
+  process.env.NEXT_PUBLIC_DISABLE_FIREBASE === "true";
 
 interface AuthContextValue {
   user: User | null;
@@ -45,17 +49,33 @@ export function AuthProvider({
   const [role, setRole] = useState<UserRole | null>(null);
   const [loading, setLoading] = useState(true);
 
+  function ensureAuth(): Auth {
+    return getClientAuth();
+  }
+
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (u) => {
-      setUser(u);
-      if (u && tenantId) {
-        await resolveProfile(u.uid, tenantId);
-      } else {
-        setProfile(null);
-        setRole(null);
-      }
+    if (useMockDesignMode) {
       setLoading(false);
-    });
+      return;
+    }
+
+    let unsub = () => {};
+    try {
+      const auth = ensureAuth();
+      unsub = onAuthStateChanged(auth, async (u) => {
+        setUser(u);
+        if (u && tenantId) {
+          await resolveProfile(u.uid, tenantId);
+        } else {
+          setProfile(null);
+          setRole(null);
+        }
+        setLoading(false);
+      });
+    } catch (err) {
+      console.error("Failed to initialize Firebase Auth", err);
+      setLoading(false);
+    }
     return () => unsub();
   }, [tenantId]);
 
@@ -77,23 +97,101 @@ export function AuthProvider({
   }
 
   async function signInEmail(email: string, password: string, tid: string) {
+    if (useMockDesignMode) {
+      if (email === "teste@teste.com" && password === "teste123") {
+        setUser({ uid: "mock-client-uid", email } as User);
+        setRole("admin");
+        setProfile({
+          id: "mock-client-uid",
+          uid: "mock-client-uid",
+          tenantId: tid,
+          name: "Test Admin",
+          email,
+          role: "admin",
+          phone: "+1-555-0101",
+          avatarUrl: "",
+          defaultAvailability: {
+            monday: { open: true, start: "09:00", end: "18:00" },
+            tuesday: { open: true, start: "09:00", end: "18:00" },
+            wednesday: { open: true, start: "09:00", end: "18:00" },
+            thursday: { open: true, start: "09:00", end: "18:00" },
+            friday: { open: true, start: "09:00", end: "18:00" },
+            saturday: { open: true, start: "09:00", end: "18:00" },
+            sunday: { open: false, start: "09:00", end: "18:00" },
+          },
+          active: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
+        return;
+      }
+
+      throw new Error("Invalid mock credentials.");
+    }
+
+    const auth = ensureAuth();
     const cred = await signInWithEmailAndPassword(auth, email, password);
     await resolveProfile(cred.user.uid, tid);
   }
 
   async function signUpEmail(email: string, password: string, name: string, tid: string) {
+    if (useMockDesignMode) {
+      setUser({ uid: "mock-client-uid", email } as User);
+      setRole("client");
+      setProfile({
+        id: "mock-client-uid",
+        uid: "mock-client-uid",
+        tenantId: tid,
+        name,
+        email,
+        notificationsEnabled: true,
+        referralCode: "MOCKREF",
+        loyaltyPoints: 0,
+        loyaltyTier: "Bronze",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      return;
+    }
+
+    const auth = ensureAuth();
     const cred = await createUserWithEmailAndPassword(auth, email, password);
     // Profile creation handled by caller
     await resolveProfile(cred.user.uid, tid);
   }
 
   async function signInGoogle(tid: string) {
+    if (useMockDesignMode) {
+      setUser({ uid: "mock-google-client", email: "mock@google.local" } as User);
+      setRole("client");
+      setProfile({
+        id: "mock-google-client",
+        uid: "mock-google-client",
+        tenantId: tid,
+        name: "Mock Google User",
+        email: "mock@google.local",
+        notificationsEnabled: true,
+        referralCode: "MOCKREF",
+        loyaltyPoints: 0,
+        loyaltyTier: "Bronze",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      return;
+    }
+
+    const auth = ensureAuth();
     const provider = new GoogleAuthProvider();
     const cred = await signInWithPopup(auth, provider);
     await resolveProfile(cred.user.uid, tid);
   }
 
   async function signInPhone(phone: string, _tid: string) {
+    if (useMockDesignMode) {
+      throw new Error(`Phone auth is disabled in mock mode (${phone}).`);
+    }
+
+    const auth = ensureAuth();
     const verifier = new RecaptchaVerifier(auth, "recaptcha-container", {
       size: "invisible",
     });
@@ -101,6 +199,14 @@ export function AuthProvider({
   }
 
   async function signOut() {
+    if (useMockDesignMode) {
+      setUser(null);
+      setProfile(null);
+      setRole(null);
+      return;
+    }
+
+    const auth = ensureAuth();
     await firebaseSignOut(auth);
     setProfile(null);
     setRole(null);

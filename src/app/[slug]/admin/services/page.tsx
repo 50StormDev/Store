@@ -16,32 +16,50 @@ export default function AdminServicesPage() {
   const [services, setServices] = useState<Service[]>([]);
   const [editing, setEditing] = useState<Partial<Service> | null>(null);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function load() {
     if (!tenant) return;
-    const snap = await getDocs(collection(db, servicesCol(tenant.id)));
-    setServices(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Service)));
+    try {
+      setError(null);
+      const snap = await getDocs(collection(db, servicesCol(tenant.id)));
+      setServices(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Service)));
+    } catch {
+      setServices([]);
+      setError("You do not have permission to read services for this store.");
+    }
   }
 
   useEffect(() => { load(); }, [tenant]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleSave() {
     if (!tenant || !editing) return;
-    setSaving(true);
-    const now = new Date().toISOString();
-    if (editing.id) {
-      await updateDoc(doc(db, servicesCol(tenant.id), editing.id), { ...editing, updatedAt: now });
-    } else {
-      await addDoc(collection(db, servicesCol(tenant.id)), { ...EMPTY, ...editing, tenantId: tenant.id, createdAt: now, updatedAt: now });
+    try {
+      setSaving(true);
+      setError(null);
+      const now = new Date().toISOString();
+      if (editing.id) {
+        await updateDoc(doc(db, servicesCol(tenant.id), editing.id), { ...editing, updatedAt: now });
+      } else {
+        await addDoc(collection(db, servicesCol(tenant.id)), { ...EMPTY, ...editing, tenantId: tenant.id, createdAt: now, updatedAt: now });
+      }
+      await load();
+      setEditing(null);
+    } catch {
+      setError("You do not have permission to save services for this store.");
+    } finally {
+      setSaving(false);
     }
-    await load();
-    setEditing(null);
-    setSaving(false);
   }
 
   async function toggleActive(svc: Service) {
-    await updateDoc(doc(db, servicesCol(tenant!.id), svc.id), { active: !svc.active, updatedAt: new Date().toISOString() });
-    await load();
+    try {
+      setError(null);
+      await updateDoc(doc(db, servicesCol(tenant!.id), svc.id), { active: !svc.active, updatedAt: new Date().toISOString() });
+      await load();
+    } catch {
+      setError("You do not have permission to update services for this store.");
+    }
   }
 
   if (!tenant) return null;
@@ -54,6 +72,7 @@ export default function AdminServicesPage() {
       </div>
 
       <div className="space-y-3">
+        {error && <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3">{error}</p>}
         {services.map((svc) => (
           <div key={svc.id} className="bg-white border rounded-2xl p-4 shadow-sm flex items-center justify-between gap-4">
             <div className="flex-1">

@@ -22,21 +22,35 @@ export default function AdminLandingPage() {
   const [config, setConfig] = useState<LandingConfig>(DEFAULT);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!tenant) return;
-    getDoc(doc(db, landingConfigDoc(tenant.id))).then((snap) => {
-      if (snap.exists()) setConfig(snap.data() as LandingConfig);
-    });
+    const load = async () => {
+      try {
+        setError(null);
+        const snap = await getDoc(doc(db, landingConfigDoc(tenant.id)));
+        if (snap.exists()) setConfig(snap.data() as LandingConfig);
+      } catch {
+        setError("You do not have permission to load landing settings.");
+      }
+    };
+    load();
   }, [tenant]);
 
   async function handleSave() {
     if (!tenant) return;
-    setSaving(true);
-    await setDoc(doc(db, landingConfigDoc(tenant.id)), config);
-    setSaving(false);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2500);
+    try {
+      setSaving(true);
+      setError(null);
+      await setDoc(doc(db, landingConfigDoc(tenant.id)), config);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    } catch {
+      setError("You do not have permission to save landing settings.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   if (!tenant) return null;
@@ -44,6 +58,7 @@ export default function AdminLandingPage() {
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <h1 className="text-2xl font-bold">Landing Page Editor 🏠</h1>
+      {error && <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3">{error}</p>}
 
       <Section title="Hero Section">
         <Field label="Headline" value={config.hero.headline} onChange={(v) => setConfig({ ...config, hero: { ...config.hero, headline: v } })} />
