@@ -1,0 +1,136 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helper functions ──────────────────────────────────────────────────────
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function workerData(tenantId) {
+      return get(/databases/$(database)/documents/tenants/$(tenantId)/workers/$(request.auth.uid)).data;
+    }
+
+    function isWorkerInTenant(tenantId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/tenants/$(tenantId)/workers/$(request.auth.uid));
+    }
+
+    function isAdminInTenant(tenantId) {
+      return isWorkerInTenant(tenantId) && workerData(tenantId).role == 'admin';
+    }
+
+    function isClientInTenant(tenantId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/tenants/$(tenantId)/users/$(request.auth.uid));
+    }
+
+    function isMemberOfTenant(tenantId) {
+      return isClientInTenant(tenantId) || isWorkerInTenant(tenantId);
+    }
+
+    // ── Tenant document ───────────────────────────────────────────────────────
+    // Anyone can read tenant settings (public landing page needs them)
+    // Only admins can write
+
+    match /tenants/{tenantId} {
+      allow read: if true;
+      allow write: if isAdminInTenant(tenantId);
+
+      // ── Config sub-documents (landing, loyalty, referral) ─────────────────
+      match /config/{configDoc} {
+        allow read: if true;
+        allow write: if isAdminInTenant(tenantId);
+      }
+
+      // ── Services ─────────────────────────────────────────────────────────
+      // Public read (pricing page), admin write
+      match /services/{serviceId} {
+        allow read: if true;
+        allow write: if isAdminInTenant(tenantId);
+      }
+
+      // ── Workers ──────────────────────────────────────────────────────────
+      // Workers can read all workers in their tenant, update own profile
+      // Admins have full control
+      match /workers/{workerId} {
+        allow read: if isMemberOfTenant(tenantId);
+        allow create, delete: if isAdminInTenant(tenantId);
+        allow update: if isAdminInTenant(tenantId) ||
+                         (isWorkerInTenant(tenantId) && request.auth.uid == workerId);
+      }
+
+      // ── Client Users ─────────────────────────────────────────────────────
+      // Clients can read/write only their own profile
+      // Workers can read client profiles (for POS and scheduling)
+      // Admins have full control
+      match /users/{userId} {
+        allow read: if isWorkerInTenant(tenantId) ||
+                       (isClientInTenant(tenantId) && request.auth.uid == userId);
+        allow create: if isSignedIn() && request.auth.uid == userId;
+        allow update: if isAdminInTenant(tenantId) ||
+                         (isClientInTenant(tenantId) && request.auth.uid == userId);
+        allow delete: if isAdminInTenant(tenantId);
+      }
+
+      // ── Appointments ─────────────────────────────────────────────────────
+      // Clients can read/create their own appointments
+      // Workers can read and update appointments for their tenant
+      // Admins have full control
+      match /appointments/{appointmentId} {
+        allow read: if isMemberOfTenant(tenantId);
+        allow create: if isMemberOfTenant(tenantId);
+        allow update: if isWorkerInTenant(tenantId) ||
+                         (isClientInTenant(tenantId) &&
+                          request.auth.uid == resource.data.clientId &&
+                          request.resource.data.status == 'canceled');
+        allow delete: if isAdminInTenant(tenantId);
+      }
+
+      // ── Receipts ─────────────────────────────────────────────────────────
+      // Clients can read their own receipts
+      // Workers can create receipts (POS) and read all within tenant
+      // Admins have full control
+      match /receipts/{receiptId} {
+        allow read: if isWorkerInTenant(tenantId) ||
+                       (isClientInTenant(tenantId) && request.auth.uid == resource.data.clientId);
+        allow create: if isWorkerInTenant(tenantId);
+        allow update: if isWorkerInTenant(tenantId) || isAdminInTenant(tenantId);
+        allow delete: if isAdminInTenant(tenantId);
+      }
+
+      // ── Loyalty Transactions ──────────────────────────────────────────────
+      match /loyaltyTransactions/{txId} {
+        allow read: if isWorkerInTenant(tenantId) ||
+                       (isClientInTenant(tenantId) && request.auth.uid == resource.data.clientId);
+        allow create: if isWorkerInTenant(tenantId);
+        allow update, delete: if isAdminInTenant(tenantId);
+      }
+
+      // ── Referrals ────────────────────────────────────────────────────────
+      // Clients can read their own referrals (as referrer or referred)
+      // Workers/admins can read and write all
+      match /referrals/{referralId} {
+        allow read: if isWorkerInTenant(tenantId) ||
+                       (isClientInTenant(tenantId) &&
+                        (request.auth.uid == resource.data.referrerId ||
+                         request.auth.uid == resource.data.referredClientId));
+        allow create: if isSignedIn();
+        allow update: if isWorkerInTenant(tenantId) || isAdminInTenant(tenantId);
+        allow delete: if isAdminInTenant(tenantId);
+      }
+
+      // ── Availability Exceptions ───────────────────────────────────────────
+      match /availabilityExceptions/{excId} {
+        allow read: if isMemberOfTenant(tenantId);
+        allow create, update, delete: if isWorkerInTenant(tenantId);
+      }
+
+      // ── NFC Tags ─────────────────────────────────────────────────────────
+      // Admins manage NFC tags; workers and clients can read active tags
+      match /nfcTags/{tagId} {
+        allow read: if isMemberOfTenant(tenantId) || resource.data.active == true;
+        allow write: if isAdminInTenant(tenantId);
+      }
+    }
+  }
+}
